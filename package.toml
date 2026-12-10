@@ -1,0 +1,17 @@
+[package]
+version = "0.1.0"
+name = { en = "DITO Memes", zh = "DITO 表情包" }
+summary = { en = "Search the local DITO sticker library and send the right meme", zh = "在本地 DITO 表情库里挑一张合适的表情发出去" }
+author = "yuanjingINT"
+upstream = "https://github.com/yuanjingINT/miyu-dito-memes"
+license = "MIT"
+icon = "smile"
+logo = "logo.webp"
+needs = ["images"]
+
+[settings.library]
+type = "text"
+default = "~/dito-memes-site"
+applies = "now"
+name = { en = "Meme library folder", zh = "表情库目录" }
+description = { en = "Folder holding memes.json, mids/ and thumbs/ — a clone of yuanjingINT/dito-memes.", zh = "含 memes.json、mids/、thumbs/ 的目录，也就是 yuanjingINT/dito-memes 的克隆。" }
