@@ -14,6 +14,8 @@ miyu pkg info    ./dito-memes    # 先看一眼会加哪些脚本
 miyu pkg install ./dito-memes
 ```
 
+直连 GitHub 慢的时候，在地址前加 `https://gh-proxy.org/`。
+
 或者装打好的包文件（在 [Releases](https://github.com/yuanjingINT/miyu-dito-memes/releases) 里下 `.miyu`）：
 
 ```sh
