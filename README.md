@@ -2,7 +2,7 @@
 
 给 Miyu 的一件脚本工具 `dito_meme` 和一个技能 `dito-stickers`：在本地 DITO 表情库里按情绪、关键词找表情，把候选图附给模型看，挑中以后直接在回复里用 `![](…)` 发出去。
 
-表情库是本机 `~/dito-memes-site`（[yuanjingINT/dito-memes](https://github.com/yuanjingINT/dito-memes)）：1682 张，`memes.json` 里每条有情绪、标签、一句描述、来源群。原图、`mids/`（压缩过的动图 WebP，用来发）、`thumbs/`（缩略图）都在库里，这个包只读它，不复制、不修改。
+表情库是 [yuanjingINT/dito-memes](https://github.com/yuanjingINT/dito-memes)：1682 张，`memes.json` 里每条有情绪、标签、一句描述、来源群。**装完不用手动克隆**，第一次找表情时会自己下（约 320 MB）。
 
 ## 装法
 
@@ -19,16 +19,30 @@ miyu pkg install ./dito-memes
 或者装打好的包文件（在 [Releases](https://github.com/yuanjingINT/miyu-dito-memes/releases) 里下 `.miyu`）：
 
 ```sh
-miyu pkg install ./dito-memes-0.1.0.miyu
+miyu pkg install ./dito-memes-0.2.0.miyu
 ```
 
-表情库本身是另一个仓库，1.5 GB，要单独克隆：
+## 第一次用：自动下载
 
-```sh
-git clone https://gh-proxy.org/https://github.com/yuanjingINT/dito-memes.git ~/dito-memes-site
-```
+没有表情库时，`dito_meme` 会先把它下到 `~/dito-memes-site`（可以在设置里改），下载过程中界面会显示 `已下载 45 MB / 约 320 MB`。
 
-库不在默认位置时，在「设置 → 软件包 → DITO 表情包 → 表情库目录」里改。
+- **下什么**：先用 `git clone --filter=blob:none --no-checkout` 只取目录结构，再稀疏检出 `memes.json` 和 `mids/`，所以是 160 MB 的动图预览加 git 元数据，不是仓库里那 1.5 GB 原图。
+- **走哪条线**：`mirror = auto`（默认）时先问 IP 归属（api.ip.sb、ipinfo.io、myip.ipip.net）：
+  - 中国大陆 → `gh-proxy.org`，失败再换 `ghproxy.net`、`githubproxy.cc`；
+  - 其他地方 → 先测一下直连速度，低于 300 KB/s 也改走镜像（320 MB 按 100 KB/s 要一个多小时，不如镜像）；
+  - 判断不出来 → 测速决定。
+  
+  一条线路失败会自动换下一条，最后才直连。也可以强制 `proxy` 或 `direct`。
+- **要 git**：用的是系统里的 `git`，没装会提示手动命令。下载失败时输出里带着手动下载的三行命令。
+- **不想自动下**：把设置里的「第一次使用时下载表情库」关掉，就只读已有目录。
+
+设置（设置 → 软件包 → DITO 表情包）：
+
+| 项 | 默认 | 说明 |
+|---|---|---|
+| 表情库目录 | `~/dito-memes-site` | 含 `memes.json` 和 `mids/` 的目录 |
+| 第一次使用时下载表情库 | 开 | 约 320 MB；关掉后不联网 |
+| 下载线路 | `auto` | `auto` / `proxy` / `direct` |
 
 ## 用起来
 
@@ -40,9 +54,11 @@ git clone https://gh-proxy.org/https://github.com/yuanjingINT/dito-memes.git ~/d
 dito_meme {"emotion": "无语", "query": "猫", "limit": 6, "attach": 4}
 dito_meme {"action": "random"}     # 随手一张，避开最近发过的
 dito_meme {"action": "stats"}      # 有哪些情绪、各多少张
+dito_meme {"action": "setup"}      # 下载并检查表情库
+dito_meme {"action": "update"}     # git pull，拉新表情
 ```
 
-参数：`query` 关键词（描述、标签、情绪、来源都匹配，支持 angry/无语 这种英文别名）、`emotion` 情绪、`limit` 1–20、`attach` 附几张给模型看（最多 4，写 0 只要路径）、`action` = `search`（默认）/`random`/`stats`、`format` = `md`/`json`。带 `Clicall: yes`，所以也能在 `miyu call dito_meme --emotion 无语` 这种脚本里批量用。
+参数：`query` 关键词（描述、标签、情绪、来源都匹配，支持 angry/无语 这种英文别名）、`emotion` 情绪、`limit` 1–20、`attach` 附几张给模型看（最多 4，写 0 只要路径）、`action` = `search`（默认）/`random`/`stats`/`setup`/`update`、`mirror` = `auto`/`proxy`/`direct`、`format` = `md`/`json`。带 `Clicall: yes`，所以也能在 `miyu call dito_meme --emotion 无语` 这种脚本里批量用。
 
 ## 发的图是哪一张
 
@@ -51,5 +67,5 @@ dito_meme {"action": "stats"}      # 有哪些情绪、各多少张
 ## 范围
 
 - 只在 `local` 会话（终端、网页、桌面语音）里出现：群里、QQ 私聊里发不了这种内嵌图片。
-- 工具只读表情库；唯一会写的是 `MIYU_STATE_DIR` 里的 `recent.json`，记「最近发过的」，给 `random` 去重。
+- 会写的地方：表情库目录（只在下的时候）、`MIYU_STATE_DIR` 里的 `recent.json`（记「最近发过的」，给 `random` 去重）。
 - 这个包只带脚本、技能、命令模板，没有常驻程序，不用批准任何能力。

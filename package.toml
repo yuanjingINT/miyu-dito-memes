@@ -1,5 +1,5 @@
 [package]
-version = "0.1.0"
+version = "0.2.0"
 name = { en = "DITO Memes", zh = "DITO 表情包" }
 summary = { en = "Search the local DITO sticker library and send the right meme", zh = "在本地 DITO 表情库里挑一张合适的表情发出去" }
 author = "yuanjingINT"
@@ -14,4 +14,19 @@ type = "text"
 default = "~/dito-memes-site"
 applies = "now"
 name = { en = "Meme library folder", zh = "表情库目录" }
-description = { en = "Folder holding memes.json, mids/ and thumbs/ — a clone of yuanjingINT/dito-memes.", zh = "含 memes.json、mids/、thumbs/ 的目录，也就是 yuanjingINT/dito-memes 的克隆。" }
+description = { en = "Folder holding memes.json and mids/ — a clone of yuanjingINT/dito-memes. Downloaded there on first use when it is missing.", zh = "含 memes.json 和 mids/ 的目录，也就是 yuanjingINT/dito-memes 的克隆；没有时第一次使用会自动下到这里。" }
+
+[settings.download]
+type = "bool"
+default = true
+applies = "now"
+name = { en = "Download the library on first use", zh = "第一次使用时下载表情库" }
+description = { en = "About 320 MB: memes.json and the animated previews, not the full 1.5 GB repo. Off means the tool only reads an existing folder.", zh = "约 320 MB（memes.json 和动图预览，不是完整 1.5 GB 仓库）。关掉以后只用已有的目录，不会联网。" }
+
+[settings.mirror]
+type = "option"
+choices = ["auto", "proxy", "direct"]
+default = "auto"
+applies = "now"
+name = { en = "Download route", zh = "下载线路" }
+description = { en = "auto: ask the IP's country, mainland China goes through a GitHub accelerator; proxy: always accelerate; direct: always GitHub.", zh = "auto：按本机 IP 判断，国内走 GitHub 加速镜像；proxy：总是走镜像；direct：总是直连。" }

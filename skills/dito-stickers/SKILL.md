@@ -29,7 +29,7 @@ The library lives on this machine (default `~/dito-memes-site`): 1682 stickers, 
 - Read the sticker before sending it: some carry Chinese captions or in-jokes. Skip ones that are slurs, ads, gore or otherwise off for the moment — search again instead.
 - Skip stickers in serious contexts (errors, money, health, apologies that need words).
 - The tool is local-only (`Venues: local`), so it is unavailable in QQ/Telegram chats; there, just say you cannot send an image here.
-- If the library is missing, tell the user the folder in Settings → Packages → DITO Memes, and that `git clone https://gh-proxy.org/https://github.com/yuanjingINT/dito-memes.git ~/dito-memes-site` fixes it.
+- If the library is missing, `dito_meme` downloads it by itself on the first call (about 320 MB, once; the human sees progress). Just tell the user it is downloading the stickers the first time. If that fails, the output carries the manual `git clone` commands — pass them on. `action: "setup"` retries or checks the library, `action: "update"` pulls new stickers.
 
 ## Useful calls
 
@@ -37,5 +37,7 @@ The library lives on this machine (default `~/dito-memes-site`): 1682 stickers, 
 dito_meme {"emotion": "无语", "query": "猫", "limit": 6, "attach": 4}
 dito_meme {"action": "random"}
 dito_meme {"action": "stats"}          # what emotions exist, how many of each
+dito_meme {"action": "setup"}          # download the library if needed
+dito_meme {"action": "update"}         # pull new stickers
 dito_meme {"query": "上班", "format": "json"}   # for scripts via miyu call
 ```

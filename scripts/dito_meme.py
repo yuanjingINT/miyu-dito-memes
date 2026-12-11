@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # Display name: Dito memes
 # 显示名称：DITO 表情包
-# Description: Find stickers in the local DITO meme library (about 1700 images with Chinese descriptions and mood tags) by mood or keyword. Returns paths and ready-to-paste embeds, and attaches the top matches so you can look at them. Use when a sticker or 表情包 would fit, or when asked to 斗图 / 来个表情.
-# 描述：按情绪或关键词在本地 DITO 表情库里找表情，交回可以直接发出去的图片路径，也能把前几张附给你看。
-# Timeout: 20
+# Description: Find stickers in the local DITO meme library (about 1700 images with Chinese descriptions and mood tags) by mood or keyword; returns paths and embeds and attaches the top matches. When the library is missing it downloads it once (about 320 MB) from GitHub, through an accelerator when the machine looks like it is in mainland China. Use when a sticker or 表情包 would fit, or when asked to 斗图 / 来个表情.
+# 描述：按情绪或关键词在本地 DITO 表情库里找表情，交回可以直接发出去的图片路径，也能把前几张附给你看；库里没有时第一次会自动下载（约 320 MB，国内自动走加速镜像）。
+# Timeout: 900
 # Clicall: yes
 # Venues: local
 # Parameters:
@@ -14,7 +14,8 @@
 #     "emotion": {"type": "string", "description": "只看某一种情绪，例如 无语、开心、搞笑、生气、疑惑、委屈、装酷、难过"},
 #     "limit": {"type": "integer", "description": "最多交回几张，1-20，默认 6"},
 #     "attach": {"type": "integer", "description": "把前几张图附给你看（最多 4 张），默认 4；只要路径时写 0"},
-#     "action": {"type": "string", "enum": ["search", "random", "stats"], "description": "search（默认）按条件找；random 随手来一张，尽量不和最近发过的重复；stats 看库里有哪些情绪"},
+#     "action": {"type": "string", "enum": ["search", "random", "stats", "setup", "update"], "description": "search（默认）按条件找；random 随手来一张，尽量不和最近发过的重复；stats 看库里有哪些情绪；setup 下载/检查表情库（约 320 MB）；update 从 GitHub 拉取新的表情"},
+#     "mirror": {"type": "string", "enum": ["auto", "proxy", "direct"], "description": "下载走哪条线路：auto（默认）按 IP 判断，国内走加速镜像；proxy 强制镜像；direct 直连"},
 #     "format": {"type": "string", "enum": ["md", "json"], "description": "md（默认）给人看；json 给 miyu call 里的代码用"}
 #   }
 # }
@@ -23,14 +24,25 @@
 The library is a clone of https://github.com/yuanjingINT/dito-memes: memes.json
 (one record per sticker: id, file, emotion, tags, desc, source, addedAt),
 originals at the top level, animated WebP previews in mids/, static tiles in
-thumbs/. Only reads it, except the "recently sent" list in MIYU_STATE_DIR.
+thumbs/. Only memes.json and mids/ are needed here, so the first download is a
+blobless clone plus a path checkout (about 320 MB) rather than the full 1.5 GB.
+
+Which host it fetches from: with mirror=auto it asks a couple of geo-IP
+services; mainland China goes through a GitHub accelerator (gh-proxy.org and
+friends), everywhere else goes direct, and a failed route falls back to the
+other. Besides the library it only writes the "recently sent" list into
+MIYU_STATE_DIR.
 """
 import json
 import os
 import random
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
+import time
+import urllib.request
 from pathlib import Path
 
 ALIASES = {
@@ -90,7 +102,158 @@ def settings():
         return {}
 
 
-def find_library():
+REPO = "https://github.com/yuanjingINT/dito-memes.git"
+RAW_MEMES = "https://raw.githubusercontent.com/yuanjingINT/dito-memes/main/memes.json"
+MIRRORS = ("https://gh-proxy.org/", "https://ghproxy.net/", "https://githubproxy.cc/")
+EXPECTED_MB = 320
+CLONE_TIMEOUT = 420
+
+
+def http_text(url, timeout=4, limit=8192):
+    request = urllib.request.Request(url, headers={"User-Agent": "miyu-dito-memes/0.1"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read(limit).decode("utf-8", "replace")
+
+
+def detect_country():
+    """Country of this machine's public IP, or None. Two JSON services, then a
+    Chinese text one; whichever answers first wins."""
+    try:
+        code = json.loads(http_text("https://api.ip.sb/geoip")).get("country_code")
+        if code:
+            return str(code).upper()
+    except Exception:
+        pass
+    try:
+        code = json.loads(http_text("https://ipinfo.io/json")).get("country")
+        if code:
+            return str(code).upper()
+    except Exception:
+        pass
+    try:
+        text = http_text("https://myip.ipip.net")
+        if "中国" in text:
+            return "CN"
+        if text.strip():
+            return "OTHER"
+    except Exception:
+        pass
+    return None
+
+
+def direct_speed():
+    """Bytes per second from raw.githubusercontent.com, or None if it fails."""
+    try:
+        request = urllib.request.Request(RAW_MEMES, headers={"User-Agent": "miyu-dito-memes/0.1"})
+        started = time.monotonic()
+        with urllib.request.urlopen(request, timeout=8) as response:
+            data = response.read(512 * 1024)
+        seconds = max(0.05, time.monotonic() - started)
+        if len(data) < 1000:
+            return None
+        return len(data) / seconds
+    except Exception:
+        return None
+
+
+def mirror_order(preference):
+    """Routes to try: "" is direct, the rest are accelerator prefixes."""
+    if preference == "proxy":
+        return list(MIRRORS)
+    if preference == "direct":
+        return [""]
+    country = detect_country()
+    if country == "CN":
+        return list(MIRRORS) + [""]
+    speed = direct_speed()
+    # Slow direct is worse than useless: 320 MB at 100 KB/s takes an hour.
+    if speed is None or speed < 300_000:
+        return list(MIRRORS) + [""]
+    return [""] + list(MIRRORS)
+
+
+def dir_bytes(path):
+    total = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.path.getsize(os.path.join(root, name))
+            except OSError:
+                pass
+    return total
+
+
+def git(args, cwd=None, timeout=CLONE_TIMEOUT, watch=None):
+    """Run git quietly; while it runs, watch(path) is polled for progress."""
+    command = ["git", "-c", "http.lowSpeedLimit=1024", "-c", "http.lowSpeedTime=90"] + args
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="/bin/true", LC_ALL="C")
+    started = time.monotonic()
+    last = -1
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as errors:
+        try:
+            process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.DEVNULL,
+                                       stderr=errors, text=True, env=env)
+        except FileNotFoundError:
+            return False, "git 没有安装"
+        while process.poll() is None:
+            if watch:
+                megabytes = watch() // (5 * 1024 * 1024)
+                if megabytes > last:
+                    last = megabytes
+                    print("miyu-progress: 已下载 {} MB / 约 {} MB".format(
+                        megabytes * 5, EXPECTED_MB), file=sys.stderr, flush=True)
+            if time.monotonic() - started > timeout:
+                process.kill()
+                process.wait()
+                return False, "超时（{:d} 秒）".format(timeout)
+            time.sleep(1.2)
+        errors.seek(0)
+        message = errors.read().strip()
+    return process.returncode == 0, message[-1200:]
+
+
+def download_library(target, preference):
+    if target.exists() and any(target.iterdir()):
+        fail("{} 不是空的，但没有 memes.json。清空它，或者在设置里换一个「表情库目录」。".format(target))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".part")
+    last = ""
+    for prefix in mirror_order(preference):
+        shutil.rmtree(temporary, ignore_errors=True)
+        where = "GitHub 直连" if not prefix else prefix
+        print("miyu-progress: 从{}下载表情库，约 {} MB，第一次要等一会儿".format(where, EXPECTED_MB),
+              file=sys.stderr, flush=True)
+        url = prefix + REPO
+        ok, error = git(["clone", "--quiet", "--depth", "1", "--filter=blob:none",
+                         "--no-checkout", url, str(temporary)], watch=lambda: dir_bytes(temporary))
+        if not ok:
+            # Older git or a mirror without partial clone: plain shallow clone.
+            shutil.rmtree(temporary, ignore_errors=True)
+            ok, error = git(["clone", "--quiet", "--depth", "1", url, str(temporary)],
+                            watch=lambda: dir_bytes(temporary))
+        if ok:
+            ok, error = git(["sparse-checkout", "set", "--no-cone", "memes.json", "mids"],
+                            cwd=str(temporary), timeout=120,
+                            watch=lambda: dir_bytes(temporary))
+        if ok:
+            ok, error = git(["checkout", "--quiet"], cwd=str(temporary),
+                            watch=lambda: dir_bytes(temporary))
+        if not ok:
+            last = error or "下载失败"
+            continue
+        if not (temporary / "memes.json").is_file():
+            last = "下载完没有 memes.json"
+            continue
+        shutil.move(str(temporary), str(target))
+        return target
+    shutil.rmtree(temporary, ignore_errors=True)
+    fail("表情库没有下载成功：{}\n可以手动下载：\n"
+         "  git clone --depth 1 --filter=blob:none --no-checkout {} {}\n"
+         "  cd {} && git sparse-checkout set --no-cone memes.json mids && git checkout".format(
+             last, REPO, target, target))
+
+
+def find_library(download=True, preference="auto"):
     candidates = []
     configured = settings().get("library")
     if configured:
@@ -102,11 +265,12 @@ def find_library():
         root = expand(candidate)
         if (root / "memes.json").is_file():
             return root
-    fail(
-        "找不到 DITO 表情库（memes.json）。在设置 → 软件包 → DITO 表情包 里填上库的目录，"
-        "或者先克隆一份：\n"
-        "  git clone https://gh-proxy.org/https://github.com/yuanjingINT/dito-memes.git ~/dito-memes-site"
-    )
+    if not download or not settings().get("download", True):
+        return None
+    target = expand(configured or "~/dito-memes-site")
+    print("miyu-progress: 还没下载过 DITO 表情库，先下到 {}".format(target),
+          file=sys.stderr, flush=True)
+    return download_library(target, preference)
 
 
 def load_items(root):
@@ -317,6 +481,7 @@ def main():
     query = str(args.get("query") or "")
     emotion = str(args.get("emotion") or "")
     fmt = args.get("format") or "md"
+    mirror = args.get("mirror") or settings().get("mirror") or "auto"
     try:
         limit = max(1, min(int(args.get("limit", 6)), 20))
     except (TypeError, ValueError):
@@ -326,8 +491,32 @@ def main():
     except (TypeError, ValueError):
         attach_count = MAX_ATTACH
 
-    root = find_library()
+    root = find_library(download=action in ("search", "random", "setup", "update"),
+                        preference=mirror)
+    if root is None:
+        fail("还没有 DITO 表情库。运行 dito_meme {\"action\": \"setup\"} 下载（约 320 MB），"
+             "或者在设置 → 软件包 → DITO 表情包 里填一个已有的库目录。")
     items = load_items(root)
+
+    if action == "setup":
+        size = sum((root / "mids" / (item["id"] + ".webp")).stat().st_size
+                   for item in items
+                   if (root / "mids" / (item["id"] + ".webp")).is_file())
+        print("DITO 表情库已就绪：{} 张，{}（{}，动图预览 {}）".format(
+            len(items), root, human_size(size), human_size(size)))
+        return
+
+    if action == "update":
+        if not (root / ".git").exists():
+            fail("{} 不是 git 仓库，没法从 GitHub 更新；可以删掉它再用 action=setup 重新下载。".format(root))
+        print("miyu-progress: 正在从 GitHub 拉取新的表情…", file=sys.stderr, flush=True)
+        ok, error = git(["pull", "--quiet", "--ff-only"], cwd=str(root),
+                        watch=lambda: dir_bytes(root))
+        if not ok:
+            fail("更新失败：{}\n稍后再试，或者删掉 {} 重新 setup。".format(error, root))
+        items = load_items(root)
+        print("已更新：{} 张（{}）".format(len(items), root))
+        return
 
     if action == "stats":
         show_stats(root, items, fmt)
