@@ -45,6 +45,13 @@ import time
 import urllib.request
 from pathlib import Path
 
+# Review blacklist (manual per-image review, 2026-12-13):
+# flagged explicit / borderline stickers are filtered out
+# so the tool never returns them. Ids are source-library ids.
+BLACKLIST = {
+    "079f94992e59", "0b03bb7b16b5", "0d6e567ab264", "0df63aca5527", "0eb02c3f9be5", "129f7d04d07b", "14aead86d63f", "15228141f516", "156f0949e2b4", "15b5fd443b46", "15ca1578f652", "172a7a0b6462", "1819b476805e", "1ca552db1d6a", "1daf914fa668", "1f83eaf0eef8", "20147fbdb000", "232af83acffe", "2340f55ea0c8", "23bbbf09caa1", "2515fb761b83", "270a9f34a8e9", "273180dbc01f", "29ba075c2a04", "2a3cae1b6228", "2c89e38e3584", "2f4cd7542a29", "2f4d3ab658c3", "3087b3b11605", "308bf06da3dd", "31113e35f783", "32e899f39fc7", "36df08533f4e", "3860f259f13f", "38cd9ad52816", "3958ec061415", "3a3d1383b2c0", "3b54470fb5b9", "3b8e60f818cd", "3e511eae9183", "3fa85813e789", "40e49b58ccca", "41681775a0bf", "44a244e5ee7a", "480047809552", "4a31de8a903c", "4c8d2c612bed", "4da0e635dc47", "4df175ab3237", "4e31fc84a74e", "501f661d6873", "50ea7e4cc7bb", "537acf64b566", "53a696431d70", "54f7cbd3a3bc", "578e9060910d", "583c3d7ce6c2", "59202880e554", "5ae46f0eb679", "5b392af0a897", "5c04b5da3214", "5d38c049bdb7", "5d87affcb597", "5f7ddc944581", "63fab9d40111", "644df800c5b1", "65ea177ddf38", "6617ef17efb8", "67a9de6ca3e4", "69f398ab6169", "6a43f53d05be", "6b2eb6eaecb1", "6b3e15e1d741", "6e4752c1dc25", "6f6a8b1347a8", "71ce1453e8d2", "7612f120860b", "76a33ed1612c", "77e843fdd0d7", "77f28bcaa5c6", "787ea71c176a", "78873641cc3a", "7a83b5878987", "7e0bba427ff8", "7e539af15159", "828ce41bf2d4", "835f84e60fa8", "8578f1bc0a6c", "85e151c4a84a", "86b39d5a5dcf", "86d69d1d4fb8", "8703e8e7fb66", "870b5e767583", "8944ede9ae66", "8d1b7c366f8b", "8d59ca6cb3f2", "90e63628ad64", "91a368d3aa1b", "921f5c32ae63", "9495ce715df9", "9624d1efef7d", "963100bc2a56", "96deac8ac038", "974927148de4", "97772e4decf4", "980493e6570d", "9d6c39ddc310", "9f3d5c38c988", "9fc69911bca6", "a3d965bc42a6", "a54b118ca16b", "a5e48208b0ce", "a6508dabdfff", "a7a4df66c67e", "a7abdd6def33", "a85d4e950d17", "acde93fecad9", "adc615e7b4cf", "ae56c4d9cbd1", "ae58be1e6edc", "af2a3ec9b635", "b0fcedbf6312", "b1939c541f4b", "b339113138b6", "b4a56f58cbf9", "b4a6242646df", "b4b7368cb7db", "b4cc5aba1716", "b64303f0f403", "b8a97d5f7ddc", "baaa01f0728f", "bbff88bbba16", "bcf92eeb877d", "bed5b64d629a", "bf9b0f867d17", "c00244afbf9b", "c4a046e4ab0e", "c4b4a92c9bfa", "c561069bfb44", "c809b7928a38", "c90b2486459c", "ca9ab769a740", "cb402cc25d22", "cbfe4c76f3a9", "cc67f2b98578", "cc8249e33a89", "ce0d7cb2a31b", "ce230afab9cd", "ce2f72e815bf", "ce63a8d1a8a4", "d09e425c7a84", "d1ea4551bb63", "d33838c2982a", "d469107998b2", "d5275432d412", "d5af59ad68ed", "d5dd1e415341", "d6946195ad28", "d7a87d616357", "d7cdefc36c05", "d889560d7b7d", "daac26a1df56", "dbd0e52487b0", "dd05bbaa9ed4", "dd081716b436", "de237ccdb34d", "e1ad4fbebf85", "e1bde42dc9bb", "e293e34030b7", "e52a98fc0759", "e5c23cb915bd", "e61418d39d69", "e63698997d94", "e7533edfb47b", "e76cd6f3766d", "eba33ca7cf0b", "ed1c20bcd961", "eeef0d68c544", "ef124419e0a0", "ef43902990b1", "efd1f0b830b3", "f0a6bbec2364", "f1340021d466", "f1349ba834c9", "f2133837f1fc", "f2f84cdca47d", "f30a562c2bbe", "f39c5e731902", "f3b1da0235b3", "f4be864c7ef2", "f55367a1c5d7", "f56cb63c7b08", "f68c47ee898a", "f88fb403d605", "f962482293a1", "f9ab71730f10", "ffca813d55b5", "ffdbcfb46615"
+}
+
 ALIASES = {
     "angry": "生气", "mad": "生气",
     "sad": "难过", "cry": "难过", "crying": "难过",
@@ -278,7 +285,9 @@ def load_items(root):
     items = json.loads(text)
     if not isinstance(items, list):
         fail("memes.json 格式不对：应该是一个列表。")
-    return [item for item in items if isinstance(item, dict) and item.get("id")]
+    return [item for item in items
+            if isinstance(item, dict) and item.get("id")
+            and item.get("id") not in BLACKLIST]
 
 
 def mid_path(root, item):
