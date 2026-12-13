@@ -1,5 +1,5 @@
 [package]
-version = "0.2.1"
+version = "0.2.2"
 name = { en = "DITO Memes", zh = "DITO 表情包" }
 summary = { en = "Search the local DITO sticker library and send the right meme", zh = "在本地 DITO 表情库里挑一张合适的表情发出去" }
 author = "yuanjingINT"

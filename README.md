@@ -19,7 +19,7 @@ miyu pkg install ./dito-memes
 或者装打好的包文件（在 [Releases](https://github.com/yuanjingINT/miyu-dito-memes/releases) 里下 `.miyu`）：
 
 ```sh
-miyu pkg install ./dito-memes-0.2.0.miyu
+miyu pkg install ./dito-memes-0.2.2.miyu
 ```
 
 ## 第一次用：自动下载
@@ -52,13 +52,14 @@ miyu pkg install ./dito-memes-0.2.0.miyu
 
 ```text
 dito_meme {"emotion": "无语", "query": "猫", "limit": 6, "attach": 4}
+dito_meme {"action": "context", "context": "用户：真的无语了，不想上班"}  # 结合最近对话上下文：本地读情绪+话题后排序，不额外调用模型
 dito_meme {"action": "random"}     # 随手一张，避开最近发过的
 dito_meme {"action": "stats"}      # 有哪些情绪、各多少张
 dito_meme {"action": "setup"}      # 下载并检查表情库
 dito_meme {"action": "update"}     # git pull，拉新表情
 ```
 
-参数：`query` 关键词（描述、标签、情绪、来源都匹配，支持 angry/无语 这种英文别名）、`emotion` 情绪、`limit` 1–20、`attach` 附几张给模型看（最多 4，写 0 只要路径）、`action` = `search`（默认）/`random`/`stats`/`setup`/`update`、`mirror` = `auto`/`proxy`/`direct`、`format` = `md`/`json`。带 `Clicall: yes`，所以也能在 `miyu call dito_meme --emotion 无语` 这种脚本里批量用。
+参数：`query` 关键词（描述、标签、情绪、来源都匹配，支持 angry/无语 这种英文别名）、`emotion` 情绪、`limit` 1–20、`attach` 附几张给模型看（最多 4，写 0 只要路径）、`action` = `search`（默认）/`context`（结合 `context` 里最近对话原文选图，显式 `query`/`emotion` 优先）/`random`/`stats`/`setup`/`update`、`mirror` = `auto`/`proxy`/`direct`、`format` = `md`/`json`。带 `Clicall: yes`，所以也能在 `miyu call dito_meme --emotion 无语` 这种脚本里批量用。
 
 ## 发的图是哪一张
 

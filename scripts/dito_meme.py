@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Display name: Dito memes
 # 显示名称：DITO 表情包
-# Description: Find stickers in the local DITO meme library (about 1700 images with Chinese descriptions and mood tags) by mood or keyword; returns paths and embeds and attaches the top matches. When the library is missing it downloads it once (about 320 MB) from GitHub, through an accelerator when the machine looks like it is in mainland China. Use when a sticker or 表情包 would fit, or when asked to 斗图 / 来个表情.
-# 描述：按情绪或关键词在本地 DITO 表情库里找表情，交回可以直接发出去的图片路径，也能把前几张附给你看；库里没有时第一次会自动下载（约 320 MB，国内自动走加速镜像）。
+# Description: Find stickers in the local DITO meme library (about 1700 images with Chinese descriptions and mood tags) by mood, keyword, or recent conversation context; returns paths and embeds and attaches the top matches. When the library is missing it downloads it once (about 320 MB) from GitHub, through an accelerator when the machine looks like it is in mainland China. Use when a sticker or 表情包 would fit, or when asked to 斗图 / 来个表情.
+# 描述：按情绪、关键词或最近对话上下文在本地 DITO 表情库里找表情，交回可以直接发出去的图片路径，也能把前几张附给你看；库里没有时第一次会自动下载（约 320 MB，国内自动走加速镜像）。
 # Timeout: 900
 # Clicall: yes
 # Venues: local
@@ -11,10 +11,11 @@
 #   "type": "object",
 #   "properties": {
 #     "query": {"type": "string", "description": "关键词，按描述、标签、情绪、来源匹配，例如 猫、蛋糕、白眼、假笑；可留空"},
+#     "context": {"type": "string", "description": "最近对话原文（可多行）；action=context 时从这里抽情绪和关键词选图，优先于单独的 query/emotion"},
 #     "emotion": {"type": "string", "description": "只看某一种情绪，例如 无语、开心、搞笑、生气、疑惑、委屈、装酷、难过"},
 #     "limit": {"type": "integer", "description": "最多交回几张，1-20，默认 6"},
 #     "attach": {"type": "integer", "description": "把前几张图附给你看（最多 4 张），默认 4；只要路径时写 0"},
-#     "action": {"type": "string", "enum": ["search", "random", "stats", "setup", "update"], "description": "search（默认）按条件找；random 随手来一张，尽量不和最近发过的重复；stats 看库里有哪些情绪；setup 下载/检查表情库（约 320 MB）；update 从 GitHub 拉取新的表情"},
+#     "action": {"type": "string", "enum": ["search", "context", "random", "stats", "setup", "update"], "description": "search（默认）按条件找；context 结合最近对话上下文选图；random 随手来一张，尽量不和最近发过的重复；stats 看库里有哪些情绪；setup 下载/检查表情库（约 320 MB）；update 从 GitHub 拉取新的表情"},
 #     "mirror": {"type": "string", "enum": ["auto", "proxy", "direct"], "description": "下载走哪条线路：auto（默认）按 IP 判断，国内走加速镜像；proxy 强制镜像；direct 直连"},
 #     "format": {"type": "string", "enum": ["md", "json"], "description": "md（默认）给人看；json 给 miyu call 里的代码用"}
 #   }
@@ -368,6 +369,81 @@ def emotion_ok(item, wanted):
     return wanted == emotion or wanted in emotion or emotion in wanted
 
 
+
+EMOTION_WORDS = {
+    "生气": ["生气", "气死", "恼火", "愤怒", "火大", "气炸", "忍不了"],
+    "难过": ["难过", "伤心", "哭", "崩溃", "心碎", "难受", "emo", "抑郁"],
+    "委屈": ["委屈", "冤", "不公平", "被欺负", "好委屈"],
+    "无语": ["无语", "离谱", "服了", "无力吐槽", "没话说", "醉了"],
+    "开心": ["开心", "高兴", "太好了", "好耶", "哈哈", "成功了", "顺利"],
+    "搞笑": ["搞笑", "笑死", "好笑", "乐", "整活", "哈哈哈", "梗"],
+    "无奈": ["无奈", "唉", "哎", "叹气", "没办法", "算了", "随缘"],
+    "疑惑": ["为什么", "咋", "怎么会", "啥意思", "不懂", "疑问", "??", "？？"],
+    "惊讶": ["卧槽", "我靠", "居然", "竟然", "天啊", "震惊", "？！"],
+    "装酷": ["装酷", "帅", "嚣张", "得意", "拽", "牛逼"],
+    "害怕": ["怕", "害怕", "恐怖", "吓人", "慌", "紧张"],
+    "害羞": ["害羞", "脸红", "不好意思", "羞", "脸热"],
+    "可爱": ["可爱", "萌", "好喜欢", "太萌了"],
+    "认可": ["对对对", "没错", "同意", "确实", "说得对", "可以"],
+    "鄙视": ["鄙视", "瞧不起", "看不起", "切", "呵呵"],
+}
+
+CONTEXT_TOPICS = {
+    "猫": ["猫", "猫猫", "猫咪", "橘猫", "猫娘"],
+    "狗": ["狗", "狗狗", "修狗"],
+    "猪": ["猪", "小猪", "pig"],
+    "上班": ["上班", "打工", "加班", "工作", "摸鱼", "牛马"],
+    "学习": ["学习", "作业", "考试", "上课", "数学题", "复习", "挂了", "挂科", "考砸"],
+    "游戏": ["游戏", "打游戏", "开黑", "上分", "王者", "原神", "抽卡"],
+    "睡觉": ["睡觉", "困了", "晚安", "熬夜", "起床"],
+    "吃": ["吃饭", "吃货", "饿了", "晚饭", "午饭", "早饭", "美食", "蛋糕"],
+    "累": ["累", "疲惫", "摆烂", "躺平"],
+    "穷": ["没钱", "穷", "工资", "花钱", "贵"],
+    "电脑": ["电脑", "代码", "程序", "bug", "服务器", "手机"],
+    "AI": ["AI", "人工智能", "大模型", "chatgpt", "deepseek"],
+    "开心": ["开心", "高兴", "好耶"],
+    "喜欢": ["喜欢", "爱了", "好爱"],
+}
+
+
+def infer_context(text):
+    """Local (no network, no model call) reading of a conversation snippet.
+
+    Returns (emotion, terms): the strongest emotion word that appears and a
+    few topic terms present in the text. Explicit query/emotion arguments
+    still win in the caller; this is only the fallback when they are absent.
+    """
+    low = (text or "").lower()
+    best_emotion, best_hits = "", 0
+    for emotion, words in EMOTION_WORDS.items():
+        hits = sum(low.count(word.lower()) for word in words)
+        if emotion == "困惑":
+            hits += low.count("困惑")
+        if hits > best_hits:
+            best_emotion, best_hits = emotion, hits
+    if best_emotion == "疑惑" and "?" in low:
+        best_hits += low.count("?")
+    topics = []
+    for topic, words in CONTEXT_TOPICS.items():
+        if any(word.lower() in low for word in words):
+            topics.append(topic)
+    # a bare emotion word in the text should also count as its own topic,
+    # so "开心" finds happy stickers even when no subject was named
+    if best_emotion and best_emotion not in topics:
+        topics.append(best_emotion)
+    # fall back to plain two-char Chinese words the user typed, minus stopwords
+    if not topics or (len(topics) == 1 and best_emotion and topics[0] == best_emotion):
+        stop = {"我", "你", "他", "她", "这个", "那个", "就是", "然后", "因为", "所以", "但是", "真的", "今天", "什么", "怎么", "可以", "没有", "我们"}
+        for token in re.findall(r"[\u4e00-\u9fff]{3,4}", text or ""):
+            for piece in (token, token[:2]):
+                if piece not in stop and len(piece) >= 2:
+                    topics.append(piece)
+                    break
+            if len(topics) >= 4:
+                break
+    return best_emotion, topics[:4]
+
+
 def choose(items, query, emotion, limit):
     terms = normalise_query(query)
     pool = [item for item in items if emotion_ok(item, emotion)]
@@ -475,7 +551,7 @@ def show_stats(root, items, fmt):
         p.stat().st_size for p in root.glob("*") if p.is_file() and p.suffix.lower() in
         (".jpg", ".jpeg", ".png", ".gif", ".webp")))))
     print("情绪：" + "，".join("{} {}".format(name, count) for name, count in ordered))
-    print("用法：dito_meme {\"emotion\": \"无语\"} 或 {\"query\": \"猫\"}；random 随手来一张。")
+    print("用法：dito_meme {\"emotion\": \"无语\"}、{\"query\": \"猫\"}，或 {\"action\": \"context\", \"context\": \"最近对话原文\"} 结合上下文选图；random 随手来一张。")
 
 
 def main():
@@ -489,6 +565,7 @@ def main():
     action = args.get("action") or "search"
     query = str(args.get("query") or "")
     emotion = str(args.get("emotion") or "")
+    context = str(args.get("context") or "")
     fmt = args.get("format") or "md"
     mirror = args.get("mirror") or settings().get("mirror") or "auto"
     try:
@@ -500,7 +577,7 @@ def main():
     except (TypeError, ValueError):
         attach_count = MAX_ATTACH
 
-    root = find_library(download=action in ("search", "random", "setup", "update"),
+    root = find_library(download=action in ("search", "context", "random", "setup", "update"),
                         preference=mirror)
     if root is None:
         fail("还没有 DITO 表情库。运行 dito_meme {\"action\": \"setup\"} 下载（约 320 MB），"
@@ -531,6 +608,26 @@ def main():
         show_stats(root, items, fmt)
         return
 
+    # Context mode: read the recent conversation locally (emotion + topics)
+    # when the caller did not give an explicit query/emotion. An explicit
+    # query/emotion always wins over anything inferred from the context.
+    context_note = ""
+    if action == "context":
+        if not context.strip():
+            fail("action=context 需要 context 参数：把最近几句对话原文贴进来。")
+        inferred_emotion, inferred_terms = infer_context(context)
+        if not emotion and inferred_emotion:
+            emotion = inferred_emotion
+        if not query and inferred_terms:
+            query = " ".join(inferred_terms)
+        bits = []
+        if inferred_emotion:
+            bits.append("情绪 {}".format(inferred_emotion))
+        if inferred_terms:
+            bits.append("话题 {}".format("、".join(inferred_terms)))
+        context_note = "结合上下文判断：" + ("，".join(bits) if bits else "没抽到明确情绪/话题，按最近入库排序") + "。"
+        action = "search"  # fall through to the normal ranked search
+
     if action == "random":
         pool, matched, _ = choose(items, query, emotion, limit)
         if not pool:
@@ -546,7 +643,7 @@ def main():
     else:
         pool, matched, count = choose(items, query, emotion, limit)
         if not pool:
-            hint = "。换个词，或者用 action=stats 看库里有哪些情绪" if (query or emotion) else ""
+            hint = "。换个词、贴一段 context，或用 action=stats 看库里有哪些情绪" if (query or emotion) else ""
             fail("没有匹配的表情" + hint + "。")
         chosen = pool[:count]
         matched = matched
@@ -558,6 +655,8 @@ def main():
         return
 
     title = "DITO 表情库：{} 张（{}）".format(len(items), root)
+    if context_note:
+        title += "；" + context_note
     if query or emotion:
         conditions = []
         if emotion:
